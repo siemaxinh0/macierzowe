@@ -1,0 +1,549 @@
+\documentclass[11pt,a4paper]{article}
+
+% Pakiety
+\usepackage{iftex}
+\ifXeTeX
+  \usepackage{fontspec} % XeTeX/Tectonic: czcionki Unicode (domyślnie Latin Modern)
+\else
+  \usepackage[utf8]{inputenc}
+  \usepackage[T1]{fontenc}
+  \usepackage{lmodern}
+\fi
+\usepackage[polish]{babel}
+\usepackage{xcolor}
+\usepackage[a4paper,margin=2.3cm,headheight=14pt]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{listings}
+\usepackage{float}
+\usepackage{algorithm}
+\usepackage[noEnd=true]{algpseudocodex}
+\usepackage[font=small,labelfont=normal]{caption}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{microtype}
+
+% Układ strony: nagłówek po prawej, numer strony na dole
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[R]{\small Operacje na skompresowanych macierzach rzadkich}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\fancypagestyle{plain}{\fancyhf{}\fancyfoot[C]{\thepage}\renewcommand{\headrulewidth}{0pt}}
+
+% Akapity i nagłówki sekcji (pogrubione, bezszeryfowe)
+\setlength{\parindent}{1.5em}
+\setlength{\parskip}{2pt}
+\titleformat{\section}{\Large\bfseries\sffamily}{\thesection}{1em}{}
+\titleformat{\subsection}{\large\bfseries\sffamily}{\thesubsection}{1em}{}
+\titlespacing*{\section}{0pt}{16pt}{8pt}
+\titlespacing*{\subsection}{0pt}{12pt}{6pt}
+\renewcommand{\arraystretch}{1.1}
+
+% Styl fragmentów kodu C++
+\lstset{
+  language=C++,
+  basicstyle=\ttfamily\scriptsize,
+  keywordstyle=\bfseries,
+  commentstyle=\itshape\color[gray]{0.35},
+  numbers=left, numberstyle=\tiny, numbersep=4pt,
+  frame=single, framerule=0.3pt, rulecolor=\color[gray]{0.6},
+  xleftmargin=10pt, aboveskip=3pt, belowskip=3pt,
+  columns=fullflexible, keepspaces=true, showstringspaces=false
+}
+
+% Pseudokod: polskie słowa kluczowe
+\floatname{algorithm}{Algorytm}
+\algrenewcommand\algorithmicprocedure{\textbf{Procedura}}
+\algrenewcommand\algorithmicif{\textbf{Jeżeli}}
+\algrenewcommand\algorithmicthen{\textbf{wykonaj}}
+\algrenewcommand\algorithmicelse{\textbf{W przeciwnym razie}}
+\algrenewcommand\algorithmicreturn{\textbf{Zwróć}}
+\algrenewcommand\algorithmicfor{\textbf{Dla}}
+\algrenewcommand\algorithmicforall{\textbf{Dla każdego}}
+\algrenewcommand\algorithmicdo{\textbf{wykonaj}}
+
+\newcommand{\MatVec}{\textsc{MnóżPrzezWektor}}
+\newcommand{\AddH}{\textsc{Dodaj}}
+\newcommand{\MulH}{\textsc{Pomnóż}}
+\newcommand{\Recompress}{\textsc{Rekompresja}}
+\newcommand{\Restrict}{\textsc{Obetnij}}
+\newcommand{\Create}{\textsc{Kompresuj}}
+\newcommand{\rank}{\operatorname{rank}}
+
+% Twierdzenia i dowody
+\newtheorem{tw}{Twierdzenie}
+\newtheorem{lem}{Lemat}
+\renewcommand{\proofname}{Dowód}
+
+% Współczynniki dopasowania alfa N^beta (generuje make_plots.py)
+\input{liczby}
+
+\begin{document}
+
+% STRONA TYTUŁOWA + SPIS TREŚCI
+\thispagestyle{plain}
+\begin{center}
+\vspace*{3.5cm}
+{\Large Operacje na skompresowanych macierzach rzadkich}\\[1.5em]
+Mateusz Majta, Maksymilian Siemek\\[1.2em]
+Algorytmy Macierzowe 2026/2027, grupa 2
+\end{center}
+\vspace{1.2cm}
+\tableofcontents
+\newpage
+
+% 1. WSTĘP
+\section{Wstęp}
+Celem zadania jest:
+\begin{enumerate}
+\item wygenerować macierz rzadką o rozmiarze $N=2^{3k}=2^k\cdot2^k\cdot2^k$, $k=2,3,4$, o strukturze trójwymiarowej
+siatki z elementów sześciennych,
+\item skompresować ją rekurencyjną procedurą z zadania~3 i narysować rysowaczem z zadania~3,
+\item pomnożyć skompresowaną macierz $H$ przez wektor oraz przez samą siebie,
+\item zmierzyć czasy, dopasować do nich $\alpha N^\beta$ i porównać wyniki z obliczeniami na macierzy gęstej.
+\end{enumerate}
+Kod w C++ jest w folderze \texttt{task4}: \texttt{sparse.hpp} (generator macierzy siatki), \texttt{htree.hpp} i
+\texttt{image.hpp} (kompresja i rysowacz z zadania~3), \texttt{hops.hpp} (mnożenie przez wektor, dodawanie, mnożenie,
+dekonstrukcja), \texttt{matrix.hpp} (macierz gęsta i częściowe SVD) oraz \texttt{hmat.cpp} (program).
+Wykresy i tabele generuje \texttt{report/make\_plots.py}, a cały przebieg uruchamia \texttt{run\_all.sh}.
+
+% 2. JĘZYK I SPRZĘT
+\section{Język i sprzęt}
+Wybraliśmy C++17. Eksperymenty wykonano na komputerze z procesorem Apple M1 Pro (8 rdzeni: 6 wydajnych
+i 2 energooszczędne), 16~GB pamięci RAM, systemem macOS 26.5, kompilatorem Apple clang 21.0.0 (wywoływanym jako
+\texttt{g++}) z flagami \texttt{-O2 -std=c++17}. Wszystkie pomiary są jednowątkowe. Czas mierzono zegarem
+\texttt{std::chrono::steady\_clock} tylko dla samego mnożenia (bez kompresji i weryfikacji), jako minimum z 2000
+powtórzeń dla mnożenia przez wektor i z 10 dla mnożenia macierzy.
+
+% 3. MACIERZ
+\section{Macierz trójwymiarowej siatki}
+Siatka ma $n=2^k$ wierzchołków w każdym z trzech kierunków, razem $N=n^3=2^{3k}$. Wierzchołek $(x,y,z)$ dostaje numer
+$x+ny+n^2z$ i odpowiada mu jeden wiersz (i jedna kolumna) macierzy $A\in\mathbb{R}^{N\times N}$. W wierszu wierzchołka
+niezerowe są: element na przekątnej oraz kolumny wierzchołków sąsiednich, czyli połączonych z nim krawędzią sześcianu
+(do 6 sąsiadów). Wartości są losowe z przedziału $(0{,}00000001;\,1{,}0)$. Macierz ma więc siedem przekątnych,
+w odległościach $0$, $\pm1$, $\pm n$ i $\pm n^2$ od głównej.
+
+\begin{figure}[H]
+\centering
+\begin{lstlisting}
+Matrix grid3D(int k, unsigned seed) {
+    const int n = 1 << k, N = n * n * n;
+    std::mt19937 gen(seed);
+    std::uniform_real_distribution<double> dist(0.00000001, 1.0);
+    Matrix A(N, N);
+    for (int z = 0; z < n; ++z)
+        for (int y = 0; y < n; ++y)
+            for (int x = 0; x < n; ++x) {
+                const int row = x + n * (y + n * z);                 // wiersz = wierzcholek
+                A(row, row) = dist(gen);
+                if (x > 0) A(row, row - 1) = dist(gen);              // sasiedzi w kierunku x
+                if (x < n - 1) A(row, row + 1) = dist(gen);
+                if (y > 0) A(row, row - n) = dist(gen);              // w kierunku y
+                if (y < n - 1) A(row, row + n) = dist(gen);
+                if (z > 0) A(row, row - n * n) = dist(gen);          // w kierunku z
+                if (z < n - 1) A(row, row + n * n) = dist(gen);
+            }
+    return A;
+}
+\end{lstlisting}
+\caption{Generator macierzy siatki (\texttt{sparse.hpp}).}
+\end{figure}
+
+% 4. KOMPRESJA
+\section{Rekurencyjna kompresja (z zadania 3)}
+Skompresowana macierz $H$ to drzewo. \emph{Liść} opisuje blok $a\times b$ jako iloczyn $UV$ ($U$: $a\times r'$,
+$V$: $r'\times b$, $r'\le r$) i przechowuje $r'(a+b)$ liczb; liść rzędu 0 to blok zerowy. \emph{Węzeł wewnętrzny} ma
+synów, którymi są ćwiartki bloku.
+
+\begin{algorithm}[H]
+\caption{Rekurencyjna kompresja}
+\begin{algorithmic}[1]
+\Procedure{\Create}{$M$, $r$, $\delta$}
+  \If{$M$ jest blokiem zerowym} \Return liść rzędu 0 \EndIf
+  \State $[U,D,V]\gets$ częściowe SVD bloku $M$ ($r+1$ wartości osobliwych)
+  \If{$D_{r+1,r+1}<\delta$ lub $M$ ma wymiar $1\times1$}
+    \State \Return liść $(U_{:,1:r},\ D_{1:r,1:r}V_{:,1:r}^T)$ \Comment{bez zerowych wartości osobliwych}
+  \EndIf
+  \State \Return węzeł z synami $\Create(M_{ij},r,\delta)$ dla czterech ćwiartek $M_{ij}$
+\EndProcedure
+\end{algorithmic}
+\end{algorithm}
+
+Jedyna zmiana względem zadania~3: dla dużych bloków najpierw liczymy SVD małej podmacierzy (do $4(r+1)$ wierszy
+i kolumn z niezerowymi elementami). Wartości osobliwe podmacierzy nie przekraczają wartości osobliwych całego bloku,
+więc jeśli już ona ma $\sigma_{r+1}\ge\delta$, blok można podzielić bez liczenia dużego SVD. Powstaje to samo drzewo,
+a macierz $4096\times4096$ kompresuje się w około $0{,}1$\,s.
+
+Użyliśmy $r=1$, $\delta=10^{-10}$. Przy takim progu kompresja jest bezstratna.
+
+\begin{table}[H]
+\centering
+\input{tab_macierze}
+\caption{Macierze siatki i ich skompresowana postać ($r=1$).}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{fig_compressed.pdf}
+\caption{Skompresowane macierze $H$ narysowane rysowaczem z zadania~3: czarne pole to pamięć liścia, białe prostokąty
+w szarych ramkach to bloki zerowe. Widać siedem przekątnych siatki trójwymiarowej.}
+\label{fig:compressed}
+\end{figure}
+
+% 5. DEKONSTRUKCJA
+\section{Dekonstrukcja macierzy gęstej}
+Macierz gęstą odtwarzamy z drzewa, wpisując w miejsce każdego liścia iloczyn $UV$. Służy to do sprawdzenia wyników.
+\begin{figure}[H]
+\centering
+\begin{lstlisting}
+Matrix toDense(const Node& v) {
+    Matrix out(v.t1 - v.t0, v.s1 - v.s0);
+    std::vector<const Node*> stack{&v};
+    while (!stack.empty()) {
+        const Node* u = stack.back();
+        stack.pop_back();
+        if (!u->leaf()) {                                   // wezel: odwiedzamy synow
+            for (const auto& s : u->sons) stack.push_back(s.get());
+            continue;
+        }
+        for (int i = u->t0; i < u->t1; ++i)                 // lisc: blok = U * V
+            for (int j = u->s0; j < u->s1; ++j) {
+                double x = 0.0;
+                for (int k = 0; k < u->rank; ++k) x += u->U(i - u->t0, k) * u->V(k, j - u->s0);
+                out(i - v.t0, j - v.s0) = x;
+            }
+    }
+    return out;
+}
+\end{lstlisting}
+\caption{Dekonstrukcja macierzy gęstej (\texttt{hops.hpp}).}
+\end{figure}
+
+% 6. MACIERZ RAZY WEKTOR
+\section{Mnożenie skompresowanej macierzy przez wektor}
+\subsection{Pseudokod}
+Dla liścia rzędu $r'$ i bloku $a\times b$ liczymy $w=V\,x_{[s_0,s_1)}$, a potem dodajemy $U\,w$ do $y_{[t_0,t_1)}$.
+Węzeł wywołuje procedurę dla synów.
+
+\begin{algorithm}[H]
+\caption{Mnożenie skompresowanej macierzy przez wektor}
+\begin{algorithmic}[1]
+\Procedure{\MatVec}{$v$, $x$, $y$} \Comment{$y\mathrel{+}=v\cdot x$; na początku $y=0$}
+  \If{$v$ jest liściem}
+    \If{$v.\mathit{rank}=0$} \Return \EndIf
+    \State $w\gets v.V\cdot x(v.s_0{:}v.s_1)$ \Comment{$r'(2b-1)$ operacji}
+    \State $y(v.t_0{:}v.t_1)\gets y(v.t_0{:}v.t_1)+v.U\cdot w$ \Comment{$2ar'$ operacji}
+  \Else
+    \ForAll{synów $u$ węzła $v$}
+      \State \MatVec($u$, $x$, $y$)
+    \EndFor
+  \EndIf
+\EndProcedure
+\end{algorithmic}
+\end{algorithm}
+
+\begin{tw}\label{tw:matvec}
+\MatVec{} zwraca $y=Hx$. Liczba operacji wynosi dokładnie
+$\sum_{\text{liście}}\bigl(2r'(a+b)-r'\bigr)=2\cdot(\text{liczba liczb w drzewie})-\sum_{\text{liście}}r'$.
+\end{tw}
+\begin{proof}
+Liście drzewa tworzą rozbicie macierzy na rozłączne bloki, więc $(Hx)_i$ jest sumą wkładów liści zawierających
+wiersz~$i$, a wkład liścia to $U(Vx_J)$. Koszt liścia: $r'(2b-1)+2ar'=2r'(a+b)-r'$. Liście rzędu 0 nic nie kosztują.
+\end{proof}
+
+\subsection{Kod}
+\begin{figure}[H]
+\centering
+\begin{lstlisting}
+void multiplyVectorAcc(const Node& v, const double* x, double* y) {
+    if (!v.leaf()) {                                     // wezel: rekurencja po synach
+        for (const auto& s : v.sons) multiplyVectorAcc(*s, x, y);
+        return;
+    }
+    const int a = v.t1 - v.t0, b = v.s1 - v.s0;
+    for (int k = 0; k < v.rank; ++k) {                   // blok zerowy (rank = 0): nic
+        double t = 0.0;
+        for (int j = 0; j < b; ++j) t += v.V(k, j) * x[v.s0 + j];       // t = V(k,:) x
+        for (int i = 0; i < a; ++i) y[v.t0 + i] += v.U(i, k) * t;       // y += U(:,k) t
+        g_flops += 2ull * (a + b) - 1;
+    }
+}
+std::vector<double> multiplyVector(const Node& A, const std::vector<double>& x) {
+    std::vector<double> y(A.t1, 0.0);
+    multiplyVectorAcc(A, x.data(), y.data());
+    return y;
+}
+\end{lstlisting}
+\caption{Mnożenie skompresowanej macierzy przez wektor (\texttt{hops.hpp}).}
+\end{figure}
+
+\subsection{Czas i złożoność eksperymentalna}
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{fig_matvec_time.pdf}
+\caption{Czas mnożenia skompresowanej macierzy przez wektor dla $N=2^{3k}$, $k=2,3,4$, z dopasowaną krzywą $\alpha N^\beta$.}
+\end{figure}
+Dopasowanie metodą najmniejszych kwadratów w skali log-log daje
+\[
+t(N)\approx \alfaMV\cdot N^{\betaMV}\ \text{ms},
+\]
+czyli \textbf{złożoność eksperymentalna to około $O(N^{\betaMV})$}, praktycznie liniowa (mnożenie gęste: $O(N^2)$).
+Liczba operacji rośnie jak $N^{\betaOpsMV}$. Zgodnie z twierdzeniem~\ref{tw:matvec} zależy ona od pamięci drzewa,
+a ta rośnie trochę szybciej niż liniowo (12; 15 i 17{,}5 liczby na wiersz). Dla $N=4096$ to 116\,224 operacje
+wobec 33{,}5 mln dla macierzy gęstej.
+
+\subsection{Porównanie z macierzą gęstą}
+Liczymy $\|Ax-Hx\|^2=\sum_i\bigl((Ax)_i-(Hx)_i\bigr)^2$, gdzie $Ax$ to klasyczne mnożenie przez macierz gęstą,
+a $Hx$ wynik algorytmu na drzewie, dla tego samego losowego wektora $x$.
+\begin{table}[H]
+\centering
+\input{tab_matvec}
+\caption{Czas i liczba operacji ($r=1$) oraz suma kwadratów różnic dla $r=1$ i $r=4$.}
+\end{table}
+Dla $r=1$ błąd jest dokładnie zerem: każdy niezerowy liść zawiera dokładnie jeden element macierzy, jego rozkład
+$UV$ nie ma błędów zaokrągleń, a składniki w każdym wierszu są dodawane w tej samej kolejności co w mnożeniu gęstym.
+Dla porównania przy $r=4$ liście zawierają po kilka elementów i błąd jest na poziomie zaokrągleń
+(czas rośnie wtedy jak $N^{\betaCzteryRMV}$).
+
+% 7. H RAZY H
+\section{Mnożenie skompresowanej macierzy przez samą siebie}
+Liczymy $H^2=H\cdot H$ ogólnym algorytmem mnożenia dwóch skompresowanych macierzy, wywołanym z $A=B=H$. Wynik też
+jest drzewem. Dwa bloki o tych samych zakresach dzielą się zawsze w tych samych punktach, a gdy jeden jest liściem,
+a drugi węzłem, liść wystarczy \emph{obciąć} do ćwiartki:
+
+\begin{lem}\label{lem:obetnij}
+Jeśli blok $M=UV$ ma wiersze $I$ i kolumny $J$ (podzbiory ciągłe), to jego podblok o wierszach $I'\subseteq I$ i kolumnach
+$J'\subseteq J$ wynosi $U_{I',:}\,V_{:,J'}$, czyli jest liściem tego samego rzędu (co najwyżej), a jego utworzenie nie
+wymaga żadnej operacji zmiennoprzecinkowej.
+\end{lem}
+\begin{proof}
+$(UV)_{ij}=\sum_{l}U_{il}V_{lj}$ zależy tylko od wiersza $i$ macierzy $U$ i kolumny $j$ macierzy $V$.
+\end{proof}
+Procedurę $\Restrict(v,I',J')$ stosujemy w programie jako \texttt{restrictTo}: zwraca $v$, gdy zakresy się zgadzają,
+liść z wyciętymi wierszami $U$ i kolumnami $V$ albo syna węzła obejmującego $I'\times J'$.
+
+\subsection{Dodawanie (potrzebne wewnątrz mnożenia)}
+Sumą dwóch liści $U_1V_1+U_2V_2=[U_1\ U_2]\,[V_1;\,V_2]$ jest blok rzędu co najwyżej $k=k_1+k_2$. Żeby rząd nie rósł,
+\emph{rekompresujemy} go: liczymy $U=P_1S_1Q_1^T$ oraz $V^T=P_2S_2Q_2^T$ (częściowe SVD z zadania~3, $k$ kolumn),
+wtedy $UV=P_1\,(S_1Q_1^TQ_2S_2)\,P_2^T$, a SVD małego rdzenia $S_1Q_1^TQ_2S_2=X\Sigma Y^T$ ($k\times k$) daje
+$UV=(P_1X)\,\Sigma\,(P_2Y)^T$. Zostawiamy wartości osobliwe większe od $\max(\varepsilon,\,10^{-12}\sigma_1)$ (i co
+najwyżej \texttt{maxRank}). Gdy $k\ge\min(a,b)$ (małe bloki), taniej jest wymnożyć $UV$ i policzyć jedno SVD macierzy
+$a\times b$. Gdy jeden z operandów jest blokiem zerowym, wynikiem jest kopia drugiego. Gdy jeden jest liściem,
+a drugi węzłem, liść jest cięty na ćwiartki (lemat~\ref{lem:obetnij}) i rekurencja idzie dalej.
+
+\begin{algorithm}[H]
+\caption{Dodawanie dwóch skompresowanych macierzy (te same wymiary)}
+\begin{algorithmic}[1]
+\Procedure{\AddH}{$A$, $B$}
+  \If{$A$ jest blokiem zerowym} \Return kopia $B$ \EndIf
+  \If{$B$ jest blokiem zerowym} \Return kopia $A$ \EndIf
+  \If{$A$ i $B$ są liśćmi}
+    \State \Return \Recompress($[A.U\ B.U]$, $[A.V;\,B.V]$)
+  \EndIf
+  \State utwórz węzeł $v$ o zakresie $A$
+  \ForAll{ćwiartek $(I,J)$ zakresu}
+    \State dodaj do $v$ syna \AddH(\Restrict($A,I,J$), \Restrict($B,I,J$))
+  \EndFor
+  \State \Return $v$
+\EndProcedure
+\Statex
+\Procedure{\Recompress}{$U$, $V$} \Comment{$U$: $a\times k$, $V$: $k\times b$}
+  \State $[P_1,S_1,Q_1]\gets\mathrm{SVD}(U)$, \quad $[P_2,S_2,Q_2]\gets\mathrm{SVD}(V^T)$
+  \State $[X,\Sigma,Y]\gets\mathrm{SVD}(S_1Q_1^TQ_2S_2)$
+  \State $r\gets$ liczba wartości $\Sigma_{ii}>\max(\varepsilon,10^{-12}\Sigma_{11})$ (co najwyżej \texttt{maxRank})
+  \State \Return liść rzędu $r$: $U'=P_1X(:,1{:}r)$, \quad $V'=\Sigma(1{:}r)\,Y(:,1{:}r)^T P_2^T$
+\EndProcedure
+\end{algorithmic}
+\end{algorithm}
+
+\begin{tw}\label{tw:add}
+Dla $\varepsilon=0$ i bez ograniczenia \texttt{maxRank} \AddH{} zwraca drzewo macierzy $A+B$, z dokładnością do błędów
+zaokrągleń i do odrzucenia wartości osobliwych $\le10^{-12}\sigma_1$ w każdym liściu. Dla $\varepsilon>0$ błąd
+w jednym liściu (w normie Frobeniusa) nie przekracza $\bigl(\sum_{\sigma_i\le\varepsilon}\sigma_i^2\bigr)^{1/2}$.
+\end{tw}
+\begin{proof}
+Indukcja po głębokości drzewa wyniku. Jeśli któraś macierz jest zerowa, wynik jest równy drugiej. Dla dwóch liści:
+$[U_1\ U_2][V_1;V_2]=U_1V_1+U_2V_2$, a rekompresja zachowuje iloczyn, bo
+$UV=P_1S_1Q_1^T\,Q_2S_2P_2^T=P_1(S_1Q_1^TQ_2S_2)P_2^T=(P_1X)\Sigma(P_2Y)^T$. Odrzucenie najmniejszych wartości
+osobliwych rdzenia daje najlepsze przybliżenie danego rzędu (twierdzenie Eckarta--Younga) z błędem równym pierwiastkowi
+z sumy kwadratów odrzuconych wartości; $P_1X$ i $P_2Y$ mają ortonormalne kolumny, więc to jest też błąd całego bloku.
+W pozostałych przypadkach oba operandy są (po obcięciu liścia, lemat~\ref{lem:obetnij}) drzewami o tym samym
+zakresie, dzielonymi w tych samych punktach, a suma macierzy blokowych jest sumą odpowiednich bloków: z założenia
+indukcyjnego każdy syn jest równy $A_{IJ}+B_{IJ}$.
+\end{proof}
+
+\subsection{Pseudokod mnożenia}
+Niech $A$ ($m\times k$) i $B$ ($k\times n$). Gdy któryś czynnik jest liściem, iloczyn jest od razu liściem o rzędzie
+równym rzędowi tego czynnika: dla $A=U_AV_A$ mamy $AB=U_A\,(V_AB)$, gdzie $V_AB$ jest iloczynem macierzy gęstej
+($k_A\times k$) i skompresowanej (\texttt{denseTimesH}, rekurencja po drzewie $B$, w liściach $(XU_B)V_B$); symetrycznie
+dla liścia $B$ ($AB=(AU_B)V_B$, \texttt{hTimesDense}). Dwa liście dają $U_A(V_AU_B)V_B$ o rzędzie $\min(k_A,k_B)$.
+Dla dwóch węzłów dzielimy $m$, $k$ i $n$ w tych samych punktach co przy kompresji i liczymy $C_{ij}=\sum_lA_{il}B_{lj}$;
+składniki sumy dodajemy algorytmem dodawania (z rekompresją).
+
+\begin{algorithm}[H]
+\caption{Mnożenie dwóch skompresowanych macierzy}
+\begin{algorithmic}[1]
+\Procedure{\MulH}{$A$, $B$} \Comment{$A$: $[t_0,t_1)\times[l_0,l_1)$, $B$: $[l_0,l_1)\times[s_0,s_1)$}
+  \If{$A$ lub $B$ jest blokiem zerowym} \Return blok zerowy $[t_0,t_1)\times[s_0,s_1)$ \EndIf
+  \If{$A$ i $B$ są liśćmi}
+    \State $W\gets A.V\cdot B.U$
+    \If{$k_A\le k_B$} \Return liść $(A.U,\ W\cdot B.V)$ \Else{} \Return liść $(A.U\cdot W,\ B.V)$ \EndIf
+  \EndIf
+  \If{$A$ jest liściem} \Return liść $(A.U,\ \textsc{GęstaRazyH}(A.V,B))$ \EndIf
+  \If{$B$ jest liściem} \Return liść $(\textsc{HRazyGęsta}(A,B.U),\ B.V)$ \EndIf
+  \State utwórz węzeł $v$
+  \ForAll{ćwiartek $(I,J)$ zakresu $[t_0,t_1)\times[s_0,s_1)$}
+    \State $C_{IJ}\gets$ wynik zerowy
+    \ForAll{połówek $L$ zakresu $[l_0,l_1)$}
+      \State $C_{IJ}\gets\AddH(C_{IJ},\ \MulH(\Restrict(A,I,L),\ \Restrict(B,L,J)))$
+    \EndFor
+    \State dodaj $C_{IJ}$ do $v$ jako syna
+  \EndFor
+  \State \Return $v$
+\EndProcedure
+\end{algorithmic}
+\end{algorithm}
+
+\begin{tw}\label{tw:mul}
+\MulH{} zwraca drzewo macierzy $AB$ (z dokładnością jak w twierdzeniu~\ref{tw:add}, gdy dodawanie ucina rząd).
+\end{tw}
+\begin{proof}
+Indukcja po sumie głębokości drzew $A$ i $B$. Zerowy czynnik daje iloczyn zerowy. Dla liścia $A=U_AV_A$:
+$AB=U_A(V_AB)$ z łączności mnożenia, a $V_AB=\sum_{\text{liście }L\text{ drzewa }B}(V_A)_{:,I_L}\,U_LV_L$ dodaje
+dokładnie wkłady liści $B$ (liście rozbijają $B$ na rozłączne bloki), więc \texttt{denseTimesH} liczy $V_AB$. Przypadek
+liścia $B$ jest symetryczny, a dwa liście wynikają z łączności: $U_AV_AU_BV_B=U_A(V_AU_B)V_B$. Dla dwóch węzłów
+obcięte operandy $A_{IL}$, $B_{LJ}$ mają zgodne wymiary, bo $A$ i $B$ dzielą wspólny wymiar $k$ w tym samym punkcie
+(podział zależy tylko od zakresu), i z założenia indukcyjnego \MulH{} liczy $A_{IL}B_{LJ}$. Z mnożenia blokowego
+$(AB)_{IJ}=\sum_LA_{IL}B_{LJ}$, a sumę liczy algorytm dodawania (twierdzenie~\ref{tw:add}).
+\end{proof}
+
+\subsection{Kod}
+\begin{figure}[H]
+\centering
+\begin{lstlisting}
+NodePtr multiplyH(const Node& A, const Node& B, const Params& prm) {
+    if (isZeroLeaf(A) || isZeroLeaf(B)) return zeroLeaf(A.t0, A.t1, B.s0, B.s1);
+    if (A.leaf() && B.leaf()) {                       // U_A (V_A U_B) V_B
+        Matrix core = multiplyNaive(A.V, B.U);
+        if (A.rank <= B.rank) return makeLeaf(..., A.U, multiplyNaive(core, B.V));
+        return makeLeaf(..., multiplyNaive(A.U, core), B.V);
+    }
+    if (A.leaf()) return makeLeaf(..., A.U, denseTimesH(A.V, B));   // U_A (V_A B)
+    if (B.leaf()) return makeLeaf(..., hTimesDense(A, B.U), B.V);   // (A U_B) V_B
+    auto v = std::make_unique<Node>();                // wezel * wezel
+    for (auto [i0, i1] : splitRange(A.t0, A.t1))
+        for (auto [j0, j1] : splitRange(B.s0, B.s1)) {
+            NodePtr acc;
+            for (auto [l0, l1] : splitRange(A.s0, A.s1)) {
+                Node ta, tb;
+                NodePtr term = multiplyH(*restrictTo(&A, i0, i1, l0, l1, ta),
+                                         *restrictTo(&B, l0, l1, j0, j1, tb), prm);
+                acc = acc ? addH(*acc, *term, prm) : std::move(term);   // suma przez dodawanie
+            }
+            v->sons.push_back(std::move(acc));
+        }
+    return v;
+}
+\end{lstlisting}
+\caption{Mnożenie skompresowanych macierzy.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\begin{lstlisting}
+NodePtr addH(const Node& A, const Node& B, const Params& prm) {
+    if (isZeroLeaf(A)) return clone(B);
+    if (isZeroLeaf(B)) return clone(A);
+    if (A.leaf() && B.leaf()) {
+        // [U1 U2] [V1; V2]
+        Matrix U(a, k1 + k2), V(k1 + k2, b);  /* ... kopiowanie czynnikow ... */
+        return recompress(A.t0, A.t1, A.s0, A.s1, U, V, prm);
+    }
+    auto v = std::make_unique<Node>();
+    v->t0 = A.t0, v->t1 = A.t1, v->s0 = A.s0, v->s1 = A.s1;
+    for (auto [t0, t1] : splitRange(A.t0, A.t1))
+        for (auto [s0, s1] : splitRange(A.s0, A.s1)) {
+            Node ta, tb;                       // tymczasowe liscie powstale z ciecia
+            v->sons.push_back(addH(*restrictTo(&A, t0, t1, s0, s1, ta),
+                                   *restrictTo(&B, t0, t1, s0, s1, tb), prm));
+        }
+    return v;
+}
+\end{lstlisting}
+\caption{Dodawanie skompresowanych macierzy.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\begin{lstlisting}
+NodePtr recompress(int t0, int t1, int s0, int s1, const Matrix& U, const Matrix& V, const Params& prm) {
+    const int a = U.rows, b = V.cols, k = U.cols;
+    if (k == 0) return zeroLeaf(t0, t1, s0, s1);
+    const int ka = std::min(k, a), kb = std::min(k, b);
+    /* gdy k >= min(a, b): D = U V, jedno SVD macierzy a x b (maly blok) */
+    SVD f1 = truncatedSVD(U, ka);                     // U   = P1 S1 Q1^T
+    SVD f2 = truncatedSVD(transpose(V), kb);          // V^T = P2 S2 Q2^T
+    Matrix M = multiplyNaive(transpose(f1.V), f2.V);  // Q1^T Q2
+    for (int i = 0; i < ka; ++i)
+        for (int j = 0; j < kb; ++j) M(i, j) *= f1.sigma[i] * f2.sigma[j];   // S1 (.) S2
+    g_flops += 2ull * ka * kb;
+    SVD f3 = truncatedSVD(M, std::min(ka, kb));       // rdzen = X Sigma Y^T
+    int r = 0;
+    const double thr = std::max(prm.eps, 1e-12 * f3.sigma[0]);
+    while (r < (int)f3.sigma.size() && f3.sigma[r] > thr && (prm.maxRank < 0 || r < prm.maxRank)) ++r;
+    if (r == 0) return zeroLeaf(t0, t1, s0, s1);
+    /* X = f3.U(:,1:r), W = diag(sigma) f3.V(:,1:r)^T */
+    return makeLeaf(t0, t1, s0, s1, multiplyNaive(f1.U, X), multiplyNaive(W, transpose(f2.U)));
+}
+\end{lstlisting}
+\caption{Rekompresja sumy dwóch liści (SVD z \texttt{matrix.hpp}).}
+\end{figure}
+
+\subsection{Czas i złożoność eksperymentalna}\label{sec:wyniki}
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{fig_mul_time.pdf}
+\caption{Czas mnożenia skompresowanej macierzy przez samą siebie dla $N=2^{3k}$, $k=2,3,4$, z dopasowaną krzywą $\alpha N^\beta$.}
+\end{figure}
+Dopasowanie daje
+\[
+t(N)\approx \alfaMM\cdot N^{\betaMM}\ \text{ms},
+\]
+czyli \textbf{złożoność eksperymentalna to około $O(N^{\betaMM})$} (klasyczne mnożenie macierzy gęstych: $O(N^3)$).
+Liczba operacji zmiennoprzecinkowych rośnie szybciej, jak $N^{\betaOpsMM}$, ale dla tak małych rozmiarów czas zależy
+w dużej mierze od przechodzenia drzewa i tworzenia nowych liści, a nie tylko od samej arytmetyki. Przy trzech
+punktach pomiarowych wykładnik jest przybliżony. Dla $N=4096$ wykonujemy 14{,}1 mln operacji, a metoda klasyczna
+potrzebowałaby około 137 mld. Przy $r=4$ liści jest mniej i mnożenie jest szybsze (\czasMMmaxCzteryR\,ms wobec \czasMMmaxR\,ms dla
+$N=4096$), choć wykonuje więcej operacji; czas rośnie wtedy jak $N^{\betaCzteryRMM}$.
+
+\subsection{Porównanie z macierzą gęstą}
+Wynik $H^2$ dekonstruujemy do macierzy gęstej i porównujemy z klasycznym iloczynem $A^2=A\cdot A$:
+$\|A^2-H^2\|^2=\sum_{i,j}\bigl(A^2_{ij}-H^2_{ij}\bigr)^2$.
+\begin{table}[H]
+\centering
+\input{tab_mul}
+\caption{Czas i liczba operacji ($r=1$) oraz suma kwadratów różnic dla $r=1$ i $r=4$.}
+\end{table}
+Błędy są na poziomie zaokrągleń (biorą się z SVD w rekompresji), więc skompresowane mnożenie daje ten sam wynik co
+klasyczne.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{fig_compressed_sq.pdf}
+\caption{Wynik mnożenia $H^2$. Pasmo jest szersze niż w $H$, bo $A^2$ łączy wierzchołki odległe o dwie krawędzie.}
+\end{figure}
+
+% 8. PRZYKŁAD RĘCZNY
+\section{Poprawność: przykład obliczenia ręcznego}
+\input{przyklad}
+
+\section{Podsumowanie}
+Wygenerowaliśmy macierze trójwymiarowej siatki dla $N=64$, $512$ i $4096$, skompresowaliśmy je procedurą z zadania~3
+i zaimplementowaliśmy rekurencyjne mnożenie skompresowanej macierzy przez wektor i przez samą siebie. Złożoność
+eksperymentalna to około $O(N^{\betaMV})$ dla mnożenia przez wektor i $O(N^{\betaMM})$ dla mnożenia macierzy, wobec
+$O(N^2)$ i $O(N^3)$ dla macierzy gęstych. Wyniki zgadzają się z obliczeniami na macierzach gęstych: sumy kwadratów
+różnic nie przekraczają $10^{-27}$ dla $r=1$.
+
+\end{document}

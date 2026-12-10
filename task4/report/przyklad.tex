@@ -1,0 +1,97 @@
+% Rozdział 6: przykład obliczenia ręcznego i porównanie z programem
+Wszystkie trzy algorytmy sprawdzamy na małych macierzach prostokątnych (tryb \texttt{hmat --example}), $\delta=10^{-6}$:
+\[
+A=\begin{pmatrix}1&2&1&0\\2&4&2&0\\0&0&3&0\end{pmatrix}\ (3\times4,\ r=1),\qquad
+C=\begin{pmatrix}1&0&1&1\\0&1&2&2\\1&1&0&0\end{pmatrix}\ (3\times4,\ r=2),\qquad
+B=C^T\ (4\times3,\ r=2),
+\]
+$x=(1,2,3,4)^T$. Wiersze $3$ dzielimy na $\{1,2\},\{3\}$, kolumny $4$ na $\{1,2\},\{3,4\}$, a kolumny $B$ ($3$) na
+$\{1,2\},\{3\}$. Macierze $A$ i $C$ mają różne drzewa (inne $r$), a $A$ i $B$ dzielą wspólny wymiar $k=4$.
+
+\paragraph{Drzewa.} $A$ ma rząd 2, więc dla $r=1$ korzeń nie jest liściem ($\sigma_2>\delta$) i dzieli się na cztery bloki
+(zapisujemy je jako iloczyny $u\,v^T$ przed normalizacją; program przechowuje unormowane $u$ i $\sigma v$):
+\[
+A_{11}=\begin{pmatrix}1\\2\end{pmatrix}\!\begin{pmatrix}1&2\end{pmatrix},\quad
+A_{12}=\begin{pmatrix}1\\2\end{pmatrix}\!\begin{pmatrix}1&0\end{pmatrix},\quad
+A_{21}=(0\ \ 0)\ \text{(blok zerowy)},\quad
+A_{22}=(1)\,(3\ \ 0).
+\]
+Dla $C$ ($r=2$): $C_{11}=I_2$ (rząd 2), $C_{12}=\binom12(1\ \ 1)$, $C_{21}=(1)(1\ \ 1)$, $C_{22}=0$.
+Dla $B=C^T$: $B_{11}=I_2$, $B_{12}=\binom11(1)$, $B_{21}=\binom11(1\ \ 2)$, $B_{22}=0$.
+
+\paragraph{Mnożenie przez wektor.} Liście $A$: $A_{11}$: $t=(1\ 2)\binom12=5$, wkład do wierszy 1--2: $5\binom12=\binom5{10}$;
+$A_{12}$: $t=(1\ 0)\binom34=3$, wkład $3\binom12=\binom36$; $A_{21}=0$ nic nie kosztuje; $A_{22}$: $t=(3\ 0)\binom34=9$, wiersz 3: $9$. Razem
+\[
+y=\begin{pmatrix}5+3\\10+6\\9\end{pmatrix}=\begin{pmatrix}8\\16\\9\end{pmatrix}=Ax.
+\]
+Liczba operacji: liść $2\times2$ rzędu 1 kosztuje $2\cdot1\cdot(2+2)-1=7$, liść $1\times2$ rzędu 1 kosztuje $2\cdot3-1=5$, więc
+$7+7+0+5=19$ (macierz gęsta: $3\cdot7=21$), zgodnie z twierdzeniem~\ref{tw:matvec}: $2\cdot11-3=19$.
+
+\paragraph{Dodawanie $A+C$.} Cztery bloki (oba drzewa mają ten sam podział):
+\begin{itemize}
+\item $A_{11}+C_{11}=\begin{pmatrix}2&2\\2&5\end{pmatrix}$: dwa liście (rzędu 1 i 2), więc $k=3\ge\min(2,2)$ i program liczy SVD
+bloku $2\times2$. Wartości własne: $\lambda^2-7\lambda+6=0$, czyli $\sigma=6,\ 1$, wektory $\tfrac1{\sqrt5}(1,2)$ i $\tfrac1{\sqrt5}(2,-1)$ --- liść rzędu~2.
+\item $A_{12}+C_{12}=\binom12(1\ 0)+\binom12(1\ 1)=\binom12(2\ \ 1)=\begin{pmatrix}2&1\\4&2\end{pmatrix}$: suma ma rząd~1
+($\sigma=5$, druga wartość osobliwa jest równa zero i jest odrzucana).
+\item $A_{21}+C_{21}$: zero $+$ liść, wynikiem jest kopia $C_{21}=(1\ \ 1)$. $A_{22}+C_{22}$: kopia $A_{22}=(3\ \ 0)$.
+\end{itemize}
+Po złożeniu
+\[
+A+C=\begin{pmatrix}2&2&2&1\\2&5&4&2\\1&1&3&0\end{pmatrix},
+\]
+co zgadza się z sumą wierszy: $(1,2,1,0)+(1,0,1,1)=(2,2,2,1)$, $(2,4,2,0)+(0,1,2,2)=(2,5,4,2)$, $(0,0,3,0)+(1,1,0,0)=(1,1,3,0)$.
+
+\paragraph{Mnożenie $AB$.} $A$ ($3\times4$) i $B$ ($4\times3$) to węzły, a $k=4$ dzielimy na $\{1,2\},\{3,4\}$:
+\begin{align*}
+(AB)_{11}&=A_{11}B_{11}+A_{12}B_{21}=\tbinom12(1\ 2)\,I_2+\tbinom12(1\ 0)\tbinom11(1\ 2)=\tbinom12(1\ 2)+\tbinom12(1\ 2)=\begin{pmatrix}2&4\\4&8\end{pmatrix},\\
+(AB)_{12}&=A_{11}B_{12}+A_{12}B_{22}=\tbinom12(1\ 2)\tbinom11+0=3\tbinom12=\tbinom36,\\
+(AB)_{21}&=A_{21}B_{11}+A_{22}B_{21}=0+(1)(3\ 0)\tbinom11(1\ 2)=3\,(1\ \ 2)=(3\ \ 6),\qquad (AB)_{22}=0.
+\end{align*}
+Każdy iloczyn jest tu iloczynem dwóch liści ($U_A(V_AU_B)V_B$), a $(AB)_{11}$ powstaje z dodania dwóch liści rzędu~1:
+rekompresja rozpoznaje, że suma $2\binom12(1\ 2)$ nadal ma rząd 1 ($\sigma=10$). Wynik
+\[
+AB=\begin{pmatrix}2&4&3\\4&8&6\\3&6&0\end{pmatrix}
+\]
+zgadza się z mnożeniem wierszy $A$ przez kolumny $B=C^T$, np.\ $(1,2,1,0)\cdot(1,0,1,1)^T=2$, $(1,2,1,0)\cdot(0,1,2,2)^T=4$,
+$(1,2,1,0)\cdot(1,1,0,0)^T=3$, $(0,0,3,0)\cdot(1,0,1,1)^T=3$.
+
+\paragraph{Wynik programu.} \texttt{hmat --example} wypisuje drzewa i wyniki (fragment):
+\begin{lstlisting}[language={},numbers=none]
+== A x, x = (1 2 3 4), operacje = 19 (macierz gesta: 21) ==
+  y = 8 16 9
+  dokladnie: 8 16 9
+
+== A + C, operacje = 599 ==
+[1:3, 1:4] wezel, 4 synow
+  [1:2, 1:2] lisc, rzad 2, sigma = 6 1
+  [1:2, 3:4] lisc, rzad 1, sigma = 5
+  [3:3, 1:2] lisc, rzad 1, sigma = 1.41421
+  [3:3, 3:4] lisc, rzad 1, sigma = 3
+A + C (z drzewa) =
+   2.00000   2.00000   2.00000   1.00000
+   2.00000   5.00000   4.00000   2.00000
+   1.00000   1.00000   3.00000   0.00000
+max |A + C - dokladnie| = 8.882e-16
+
+== A B, operacje = 150 (macierze gestych: 63) ==
+[1:3, 1:3] wezel, 4 synow
+  [1:2, 1:2] lisc, rzad 1, sigma = 10
+  [1:2, 3:3] lisc, rzad 1
+  [3:3, 1:2] lisc, rzad 1
+  [3:3, 3:3] lisc, rzad 0 (blok zerowy)
+A B (z drzewa) =
+   2.00000   4.00000   3.00000
+   4.00000   8.00000   6.00000
+   3.00000   6.00000   0.00000
+max |A B - dokladnie| = 1.776e-15
+\end{lstlisting}
+Rzędy liści, wartości osobliwe ($6,1$ oraz $5$ i $10$), wyniki i liczba operacji mnożenia przez wektor zgadzają się
+z obliczeniem ręcznym. Na takich maleńkich blokach dodawanie i mnożenie kosztują więcej niż metoda klasyczna ($599$
+i $150$ operacji wobec $12$ i $63$), bo większość z nich to SVD bloków $2\times2$ w rekompresji. Zysk pojawia się
+dopiero dla większych macierzy (rozdział~\ref{sec:wyniki}). Poprawność dla bloków o dowolnych wymiarach sprawdza \texttt{hmat --check}.
+\begin{table}[H]
+\centering
+\input{check_table}
+\caption{Test poprawności (\texttt{hmat --check}): macierze rzadkie o różnych wymiarach, w tym $1\times k$ i $m\times1$;
+błąd to $\max|\text{wynik}-\text{wynik dokładny}|$ względem oryginalnych macierzy rzadkich, $r$ to parametr kompresji.}
+\end{table}
